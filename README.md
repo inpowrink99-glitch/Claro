@@ -4,13 +4,15 @@ Application web installable (PWA) pour apprendre l'espagnol, l'italien et le su�
 
 ## Contenu
 
-| Langue   | Unités | Exercices |
-|----------|-------:|----------:|
-| Espagnol |     26 |       256 |
-| Italien  |     24 |       231 |
-| Suédois  |     24 |       227 |
+| Langue   | Unités de grammaire | Unités de vocabulaire | Exercices de grammaire | Mots |
+|----------|--------------------:|----------------------:|-----------------------:|-----:|
+| Espagnol |                  26 |                    20 |                    256 |  400 |
+| Italien  |                  24 |                    20 |                    231 |  400 |
+| Suédois  |                  24 |                    20 |                    227 |  400 |
 
-Les types d'exercices : paires de mots, QCM avec explications, phrases à compléter, traduction, phrases à reconstituer, trouver et corriger l'erreur, dictée, écouter et traduire, écouter et répéter, dire une phrase.
+Les exercices de vocabulaire sont générés à chaque séance à partir des mots et de leurs phrases d'exemple : QCM dans les deux sens, écoute, écriture, phrases à trous, phrases à reconstituer, dictée, compréhension orale. Ils ne se répètent donc jamais à l'identique.
+
+**Révisions espacées** : chaque mot et chaque exercice réussi revient le lendemain, puis après 2, 4, 8, 16, 32 et 64 jours. Une erreur le fait revenir le jour même. La « Révision du jour » apparaît en haut du parcours.
 
 ## Mettre l'appli en ligne avec GitHub Pages (gratuit)
 

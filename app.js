@@ -9,7 +9,8 @@ const KIND={mc:"Choisis la bonne réponse",gap:"Complète la phrase",tr:"Traduis
 const ORAL=["dic","ltr","rep","say"];
 const FLAGS={es:'<svg viewBox="0 0 3 2"><rect width="3" height="2" fill="#c60b1e"/><rect y=".5" width="3" height="1" fill="#ffc400"/></svg>',it:'<svg viewBox="0 0 3 2"><rect width="1" height="2" fill="#009246"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce2b37"/></svg>',sv:'<svg viewBox="0 0 16 10"><rect width="16" height="10" fill="#006aa7"/><rect x="5" width="2" height="10" fill="#fecc00"/><rect y="4" width="16" height="2" fill="#fecc00"/></svg>'};
 
-LANGS.forEach(l=>COURSES[l].units.forEach(u=>u.q.forEach((x,k)=>{x.id=u.id+"-"+k;x.uid=u.id})));
+LANGS.forEach(l=>COURSES[l].units.forEach(u=>(u.q||[]).forEach((x,k)=>{x.id=u.id+"-"+k;x.uid=u.id})));
+const nQ=u=>u.kind==="voc"?17:u.q.length;
 
 /* ---------- outils ---------- */
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -41,7 +42,46 @@ function save(){P.ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(P))}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 const CO=()=>COURSES[P.lang];
 const unitIdx=id=>CO().units.findIndex(u=>u.id===id);
-const BYID=()=>{const m={};CO().units.forEach(u=>u.q.forEach(x=>m[x.id]=x));return m};
+const BYID=()=>{const m={};CO().units.forEach(u=>(u.q||[]).forEach(x=>m[x.id]=x));return m};
+
+/* ---------- vocabulaire : générateur d'exercices ---------- */
+const ART={es:/^(el|la|los|las|un|una)\s+/i,it:/^((il|lo|la|i|gli|le|un|uno|una)\s+|l'|un')/i,sv:/^(en|ett)\s+/i};
+const bare=w=>w.replace(ART[P.lang]||/^$/,"");
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const VU=id=>CO().units.find(u=>u.id===id&&u.kind==="voc");
+function others(W,i,n,f){const seen=new Set([f(W[i])]),out=[];for(const x of shuffle(W.filter((_,j)=>j!==i))){const v=f(x);if(!seen.has(v)){seen.add(v);out.push(x)}if(out.length>=n)break}return out}
+function genWord(u,i,type){const W=u.words,w=W[i],base={id:u.id+":"+i,uid:u.id},L=CO().name.toLowerCase();
+  type=type||pick(["vmc","vmcr","vlis","vtype","vgap","vgap"]);
+  if(type==="vgap"){const b=bare(w[0]),re=new RegExp("(^|[^\\p{L}])("+escRe(b)+")(?=[^\\p{L}]|$)","iu");
+    if(re.test(w[2])){const o=shuffle([b,...others(W,i,3,x=>bare(x[0]).toLowerCase()).map(x=>bare(x[0]))]);return{...base,t:"mc",k:"Complète avec le bon mot",q:w[2].replace(re,(m,p1)=>p1+"___"),o,a:o.indexOf(b),n:w[3]}}
+    type="vmcr"}
+  if(type==="vmc"){const o=shuffle([w[1],...others(W,i,3,x=>x[1]).map(x=>x[1])]);return{...base,t:"mc",k:"Que veut dire ce mot ?",q:w[0],say:w[0],o,a:o.indexOf(w[1]),fr:1,n:w[2]+" — "+w[3]}}
+  if(type==="vmcr"||type==="vlis"){const o=shuffle([w[0],...others(W,i,3,x=>x[0]).map(x=>x[0])]);
+    return type==="vlis"?{...base,t:"mc",k:"Écoute et choisis le mot",q:"",hideQ:1,say:w[0],o,a:o.indexOf(w[0]),n:w[0]+" = "+w[1]}:{...base,t:"mc",k:"Comment dit-on… ?",q:w[1],o,a:o.indexOf(w[0]),n:w[2]+" — "+w[3]}}
+  const a=[w[0]];if(bare(w[0])!==w[0])a.push(bare(w[0]));
+  return{...base,t:"tr",k:"Écris le mot en "+L,fr:w[1],a,why:esc(w[2])+" — "+esc(w[3])}}
+function genSent(u,i,type){const W=u.words,w=W[i],base={id:u.id+":"+i,uid:u.id};
+  const toks=w[2].replace(/[¿¡.,!?;:]/g,"").trim().split(/\s+/);
+  type=type||pick(["vsent","vsent","ord","dic","rep"]);
+  if(type==="ord"&&toks.length>=3&&toks.length<=10){const pool=[...new Set(W.filter((_,j)=>j!==i).flatMap(x=>x[2].replace(/[¿¡.,!?;:]/g,"").split(/\s+/)))].filter(t=>!toks.some(k=>k.toLowerCase()===t.toLowerCase()));return{...base,t:"ord",fr:w[3],w:toks.join(" "),d:shuffle(pool).slice(0,2)}}
+  if(type==="dic")return{...base,t:"dic",s:w[2]};
+  if(type==="rep")return{...base,t:"rep",s:w[2],fr:w[3]};
+  const o=shuffle([w[3],...others(W,i,2,x=>x[3]).map(x=>x[3])]);return{...base,t:"mc",k:"Écoute et choisis la traduction",q:"",hideQ:1,say:w[2],o,a:o.indexOf(w[3]),fr:1,n:w[2]}}
+function vocSession(u){const ix=shuffle(u.words.map((_,i)=>i)),W=u.words,q=[];
+  const pairs=k=>({t:"pairs",vp:1,id:u.id+":p",uid:u.id,p:ix.slice(k,k+5).map(i=>[W[i][0],W[i][1]])});
+  q.push(pairs(0));ix.slice(0,6).forEach(i=>q.push(genWord(u,i)));q.push(genSent(u,ix[6]));
+  q.push(pairs(10));ix.slice(10,16).forEach(i=>q.push(genWord(u,i)));q.push(genSent(u,ix[16]));q.push(genSent(u,ix[17]));
+  return q}
+function resolve(id){if(id.includes(":")){const [uid,k]=id.split(":"),u=VU(uid);if(!u||isNaN(+k)||!u.words[+k])return null;return Math.random()<.3?genSent(u,+k):genWord(u,+k)}return BYID()[id]||null}
+
+/* ---------- révisions espacées ---------- */
+const INT=[0,1,2,4,8,16,32,64];
+const dayN=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
+const SRS=()=>LP().srs||(LP().srs={});
+function srsHit(id,ok){if(!id||id.endsWith(":p"))return;const s=SRS(),c=s[id]||[0,0];
+  if(ok){c[0]=Math.min(c[0]+1,INT.length-1);c[1]=dayN()+INT[c[0]]}else{c[0]=0;c[1]=dayN()}s[id]=c}
+const dueIds=()=>{const t=dayN(),s=SRS();return Object.keys(s).filter(k=>s[k][1]<=t).sort((a,b)=>s[a][1]-s[b][1])};
+const learned=()=>{const s=SRS();return Object.keys(s).filter(k=>k.includes(":")&&s[k][0]>=2).length};
 
 /* ---------- voix ---------- */
 let VOICES=[];const warned={};
@@ -77,36 +117,42 @@ function header(){const st=(P.last===today()||P.last===yest())?P.streak:0,dx=P.d
 <div class="brand"><h1>Claro</h1><div class="lsw" role="tablist" aria-label="Langue">${LANGS.map(l=>`<button class="${l===P.lang?"on":""}" data-act="lang" data-v="${l}">${COURSES[l].short}</button>`).join("")}</div></div>
 <div class="stats"><span class="st">${IC.flame} ${st} jour${st>1?"s":""}</span><span class="st">${lp.xp} XP</span><span class="st">${done}/${CO().units.length} unités</span></div>
 <div class="goal">Objectif du jour : ${Math.min(dx,P.goal)}/${P.goal} XP<div class="gbar"><i style="width:${Math.min(100,dx/P.goal*100)}%"></i></div></div></header>`}
-function navH(){return`<nav class="nav"><div>${[["path","Parcours",IC.map],["rev","Révisions",IC.rev],["me","Profil",IC.user]].map(([k,l,i])=>`<button class="${tab===k?"on":""}" data-act="tab" data-v="${k}">${i}${l}</button>`).join("")}</div></nav>`}
+function navH(){return`<nav class="nav"><div>${[["path","Parcours",IC.map],["rev","Révisions",IC.rev],["me","Profil",IC.user]].map(([k,l,i])=>{const d=k==="rev"?dueIds().length:0;return`<button class="${tab===k?"on":""}" data-act="tab" data-v="${k}">${i}${l}${d?` (${d})`:""}</button>`}).join("")}</div></nav>`}
+function dueH(){const d=dueIds().length;return d?`<button class="resume" data-act="rev" data-m="due"><span class="ic" style="background:var(--blue)">${IC.rev}</span><span><b>Révision du jour : ${d} élément${d>1?"s":""}</b><small>Les mots et règles que tu risques d'oublier, juste à temps</small></span></button>`:""}
 function resumeH(){const c=P.cur;
   if(c&&c.lang===P.lang&&c.i<c.q.length)return`<button class="resume" data-act="resume"><span class="ic">${IC.go}</span><span><b>Reprendre : ${esc(c.title)}</b><small>Exercice ${c.i+1} sur ${c.q.length} · là où tu t'étais arrêté</small></span></button>`;
   const n=nextUnit();if(n<0)return`<div class="resume"><span class="ic">${IC.flame}</span><span><b>Parcours terminé !</b><small>Refais les unités pour viser 3 étoiles, ou passe par les révisions.</small></span></div>`;
-  const u=CO().units[n];return`<button class="resume" data-act="unit" data-u="${n}"><span class="ic">${IC.go}</span><span><b>Continuer : ${esc(u.t)}</b><small>Unité ${n+1} · niveau ${u.lv} · ${u.q.length} exercices</small></span></button>`}
+  const u=CO().units[n];return`<button class="resume" data-act="unit" data-u="${n}"><span class="ic">${IC.go}</span><span><b>Continuer : ${esc(u.t)}</b><small>Unité ${n+1} · niveau ${u.lv} · ${nQ(u)} exercices</small></span></button>`}
 function homePath(){const nx=nextUnit(),lp=LP();let lv="",k=0;
-  return`<section class="sec">${resumeH()}<div class="path">${CO().units.map((u,i)=>{const s=(lp.units[u.id]||{}).stars||0;let h="";
+  return`<section class="sec">${resumeH()}${dueH()}<div class="path">${CO().units.map((u,i)=>{const s=(lp.units[u.id]||{}).stars||0;let h="";
     if(u.lv!==lv){lv=u.lv;k=0;h=`<div class="lvl"><b>${u.lv}</b><span>${LEVELS[u.lv]}</span></div>`}
-    return h+`<button class="unit o${(k++)%4}" data-act="unit" data-u="${i}"><span class="med ${i===nx?"next":""}"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="${s?"url(#az)":"var(--sf)"}" stroke="var(--blue)" stroke-width="3"/>${s?'<circle cx="36" cy="36" r="16" fill="#fff"/>':""}</svg><span class="n" style="${s?"color:#1b1630":""}">${i+1}</span></span><span class="ut"><b>${esc(u.t)}</b><small>${esc(u.s)}</small>${starsH(s)}</span></button>`}).join("")}</div></section>`}
+    return h+`<button class="unit o${(k++)%4}" data-act="unit" data-u="${i}"><span class="med ${i===nx?"next":""}"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="${s?"url(#az)":"var(--sf)"}" stroke="${u.kind==="voc"?"var(--sun)":"var(--blue)"}" stroke-width="3"/>${s?'<circle cx="36" cy="36" r="16" fill="#fff"/>':""}</svg><span class="n" style="${s?"color:#1b1630;":""}${u.kind==="voc"?"font-size:18px":""}">${u.kind==="voc"?"Aa":i+1}</span></span><span class="ut"><b>${esc(u.t)}</b><small>${esc(u.s)}</small>${starsH(s)}</span></button>`}).join("")}</div></section>`}
 function homeRev(){const n=LP().miss.length,anyDone=Object.keys(LP().units).length;
-  return`<section class="sec"><h2>Révisions</h2><p class="lead">Les exercices ratés reviennent ici jusqu'à ce que tu les réussisses. Les entraînements piochent dans les unités que tu as déjà faites.</p>
-<div class="card"><h3>Mes erreurs à revoir</h3><p>${n?`${n} exercice${n>1?"s":""} en attente.`:"Aucune erreur en attente."}</p><button class="cta" data-act="rev" data-m="miss" ${n?"":"disabled"}>Réviser mes erreurs</button></div>
-<div class="card"><h3>Entraînement mixte</h3><p>12 exercices écrits tirés des unités déjà vues.</p><button class="cta alt" data-act="rev" data-m="mix" ${anyDone?"":"disabled"}>Lancer</button></div>
+  const d=dueIds().length;return`<section class="sec"><h2>Révisions</h2><p class="lead">Chaque mot et chaque règle revient au bon moment : le lendemain, puis 2, 4, 8, 16 jours plus tard… Si tu te trompes, il revient plus vite.</p>
+<div class="card"><h3>Révision du jour</h3><p>${d?`${d} élément${d>1?"s":""} à revoir aujourd'hui.`:"Rien à réviser aujourd'hui, reviens demain !"}</p><button class="cta" data-act="rev" data-m="due" ${d?"":"disabled"}>Réviser maintenant</button></div>
+<div class="card"><h3>Mes erreurs à revoir</h3><p>${n?`${n} exercice${n>1?"s":""} en attente.`:"Aucune erreur en attente."}</p><button class="cta alt" data-act="rev" data-m="miss" ${n?"":"disabled"}>Réviser mes erreurs</button></div>
+<div class="card"><h3>Entraînement mixte</h3><p>15 exercices tirés des unités déjà vues : règles et vocabulaire mélangés. Illimité : relance autant que tu veux.</p><button class="cta alt" data-act="rev" data-m="mix" ${anyDone?"":"disabled"}>Lancer</button></div>
 <div class="card"><h3>Oral intensif</h3><p>10 exercices d'écoute et d'expression : dictées, compréhension, répétition, phrases à dire.</p><button class="cta alt" data-act="rev" data-m="oral" ${anyDone?"":"disabled"}>Lancer</button></div>
 ${anyDone?"":`<p class="note">Termine au moins une unité pour débloquer les entraînements.</p>`}</section>`}
 function homeMe(){const v="speechSynthesis" in window?voiceFor(CO().tts):null;
   return`<section class="sec"><h2>Profil</h2><p class="lead">Ta progression est enregistrée automatiquement sur ce téléphone, langue par langue.</p>
-${LANGS.map(l=>{const c=COURSES[l],lp=P.L[l]||defL(),d=c.units.filter(u=>(lp.units[u.id]||{}).stars).length;return`<button class="lcard ${l===P.lang?"on":""}" data-act="lang" data-v="${l}"><span class="fl">${FLAGS[l]}</span><span><b>${c.name}</b><span>${d}/${c.units.length} unités · ${lp.xp} XP</span></span></button>`}).join("")}
+${LANGS.map(l=>{const c=COURSES[l],lp=P.L[l]||defL(),d=c.units.filter(u=>(lp.units[u.id]||{}).stars).length;return`<button class="lcard ${l===P.lang?"on":""}" data-act="lang" data-v="${l}"><span class="fl">${FLAGS[l]}</span><span><b>${c.name}</b><span>${d}/${c.units.length} unités · ${lp.xp} XP · ${Object.keys(lp.srs||{}).filter(k=>k.includes(":")&&lp.srs[k][0]>=2).length} mots appris</span></span></button>`}).join("")}
 <div class="card" style="margin-top:18px"><h3>Objectif quotidien</h3><div class="seg">${[20,50,100].map(g=>`<button class="${P.goal===g?"on":""}" data-act="goal" data-v="${g}">${g} XP</button>`).join("")}</div></div>
 <div class="card"><h3>Voix et micro</h3><p>Voix ${CO().name.toLowerCase()} : <b>${v?"installée":"introuvable"}</b>. Micro intégré : <b>${SR?"disponible":"indisponible"}</b>.</p>${v?"":`<p>Pour l'ajouter sur Android : Paramètres → Système → Langues → Synthèse vocale → Moteur Google → Installer les données vocales → ${CO().name}.</p>`}${SR?"":`<p>Sans micro intégré, utilise le micro de ton clavier dans les exercices oraux.</p>`}<button class="ghost" data-act="play" data-t="${esc(CO().sample)}">Tester la voix</button></div>
 <div class="card"><h3>Sauvegarde</h3><p>Copie ce code pour garder ta progression en lieu sûr ou la transférer sur un autre appareil.</p><div class="row"><button class="ghost" data-act="export">Copier mon code</button></div><div style="height:10px"></div><textarea id="imp" class="mini" placeholder="Colle un code de sauvegarde ici…"></textarea><div style="height:8px"></div><button class="ghost" data-act="import">Restaurer</button></div>
 <button class="skip" data-act="reset">${resetArm?`Confirmer : effacer ma progression en ${CO().name.toLowerCase()}`:`Réinitialiser la progression en ${CO().name.toLowerCase()}`}</button></section>`}
 function lessonH(){const u=CO().units[U];
+  if(u.kind==="voc")return`<div class="bar"><button class="ib" data-act="home" aria-label="Retour">${IC.back}</button><b>Unité ${U+1} · ${u.lv} · vocabulaire</b></div>
+<section class="sec lesson"><h2>${esc(u.t)}</h2><p class="intro">Écoute chaque mot et sa phrase d'exemple, puis lance les exercices. Les mots reviendront ensuite dans ta révision du jour.</p>
+<ul class="exs">${u.words.map(([w,f,e,ef])=>`<li><button class="pb" data-act="play" data-t="${esc(w)}" aria-label="Écouter">${IC.play}</button><div style="flex:1"><div class="es">${esc(w)} <span class="fr" style="font-weight:400">— ${esc(f)}</span></div><div class="fr"><button class="skip" style="padding:2px 0;min-height:0;text-decoration:none" data-act="play" data-t="${esc(e)}">▸ ${esc(e)}</button><br>${esc(ef)}</div></div></li>`).join("")}</ul>
+<button class="cta" data-act="start">Commencer · ${nQ(u)} exercices</button></section>`;
   return`<div class="bar"><button class="ib" data-act="home" aria-label="Retour">${IC.back}</button><b>Unité ${U+1} · ${u.lv}</b></div>
 <section class="sec lesson"><h2>${u.t}</h2><p class="intro">${u.intro}</p>
 ${u.rules.map(([h,t])=>`<div class="rule"><h3>${h}</h3><p>${t}</p></div>`).join("")}
 ${u.traps&&u.traps.length?`<div class="trap"><h3>Pièges pour francophones</h3><ul>${u.traps.map(t=>`<li>${t}</li>`).join("")}</ul></div>`:""}
 <h3 class="ser" style="font-size:20px;margin-bottom:6px">Écoute les exemples</h3>
 <ul class="exs">${u.ex.map(([e,f])=>`<li><button class="pb" data-act="play" data-t="${esc(e)}" aria-label="Écouter">${IC.play}</button><div><div class="es">${e}</div><div class="fr">${f}</div></div></li>`).join("")}</ul>
-<button class="cta" data-act="start">Commencer · ${u.q.length} exercices</button></section>`}
+<button class="cta" data-act="start">Commencer · ${nQ(u)} exercices</button></section>`}
 
 /* ---------- exercices ---------- */
 const keysH=()=>`<div class="keys" aria-label="Caractères spéciaux">${CO().keys.map(k=>`<button data-act="key" data-k="${k}" tabindex="-1">${k}</button>`).join("")}</div>`;
@@ -114,9 +160,9 @@ const micH=(id,l="Parler",big)=>`<button class="mic ${big?"big":""}" data-act="m
 const listenH=t=>`<div class="listen"><button class="bigplay" data-act="play" data-t="${esc(t)}" aria-label="Écouter">${IC.play}</button><button class="slow" data-act="play" data-s="1" data-t="${esc(t)}">${IC.play}Lent</button></div>`;
 const NOMIC=`<p class="nomic">Astuce : touche le micro de ton clavier pour dicter dans la case ci-dessous.</p>`;
 function build(x){const ui={x,v:()=>null},L=CO().name.toLowerCase();
-  if(x.t==="mc"){const ord=shuffle(x.o.map((o,i)=>i));ui.h=`<p class="q">${esc(x.q)}</p><div class="opts">${ord.map(i=>`<button class="opt" data-i="${i}">${esc(x.o[i])}</button>`).join("")}</div>`;
+  if(x.t==="mc"){const ord=shuffle(x.o.map((o,i)=>i));if(x.say)ui.auto=x.say;ui.h=`${x.say?listenH(x.say):""}${x.hideQ?"":`<p class="q">${esc(x.q)}</p>`}<div class="opts">${ord.map(i=>`<button class="opt" data-i="${i}">${esc(x.o[i])}</button>`).join("")}</div>`;
     ui.init=r=>{$$(".opt",r).forEach(b=>b.onclick=()=>{$$(".opt",r).forEach(o=>o.classList.remove("sel"));b.classList.add("sel");ui.sel=+b.dataset.i;upd()})};
-    ui.v=()=>ui.sel??null;ui.g=v=>({ok:v===x.a,sol:x.o[x.a],solT:!x.fr})}
+    ui.v=()=>ui.sel??null;ui.g=v=>({ok:v===x.a,sol:x.o[x.a],solT:!x.fr,note:x.n||""})}
   else if(x.t==="gap"){const [a,b]=x.s.split("___");ui.h=`<p class="gaps">${esc(a)}<input id="f" class="gapin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Réponse">${esc(b||"")}</p>${x.h?`<p class="hint">Indice : ${esc(x.h)}</p>`:""}${keysH()}`;
     ui.v=()=>$("#f").value.trim()||null;ui.g=v=>{const m=match(v,x.a),sol=x.s.replace("___",x.a[0]);if(m==="ok")return{ok:1,sol,solT:1};if(m)return{ok:0,sol,solT:1,note:`Presque : on écrit « ${m.acc} ». Ici, l'accent compte.`};return{ok:0,sol,solT:1}}}
   else if(x.t==="tr"||x.t==="say"){const sp=x.t==="say";ui.h=`<div class="prompt">${esc(x.fr)}</div>${sp?`<div class="row">${micH("f","Parler",1)}</div>${NOMIC}<div style="height:12px"></div>`:""}<textarea id="f" class="ta" placeholder="${sp?"Ta phrase apparaît ici…":"Écris en "+L+"…"}" autocapitalize="off" spellcheck="false"></textarea>${sp?"":`<div class="row" style="margin-top:10px">${micH("f","Dicter")}</div>`}${keysH()}`;
@@ -148,7 +194,7 @@ function build(x){const ui={x,v:()=>null},L=CO().name.toLowerCase();
   return ui}
 function exH(){const x=S.q[S.i];CUR=build(x);const pct=Math.round(S.i/S.q.length*100),uu=CO().units[unitIdx(x.uid)];
   return`<div class="bar"><button class="ib" data-act="home" aria-label="Quitter">${IC.x}</button><div class="prog"><i style="width:${pct}%"></i></div><span class="note">${S.i+1}/${S.q.length}</span></div>
-<section class="ex"><p class="kind">${KIND[x.t]}${x.t==="tr"?" en "+CO().name.toLowerCase():""}${x.retry?" · deuxième chance":""}${S.mix&&uu?" · "+esc(uu.t):""}</p>${CUR.h}${ORAL.includes(x.t)?`<div><button class="skip" data-act="skip">Pas possible maintenant (passer sans pénalité)</button></div>`:""}</section>
+<section class="ex"><p class="kind">${x.k||(KIND[x.t]+(x.t==="tr"?" en "+CO().name.toLowerCase():""))}${x.retry?" · deuxième chance":""}${S.mix&&uu?" · "+esc(uu.t):""}</p>${CUR.h}${ORAL.includes(x.t)?`<div><button class="skip" data-act="skip">Pas possible maintenant (passer sans pénalité)</button></div>`:""}</section>
 <div class="foot"><div><button id="chk" class="cta" data-act="chk" disabled>Vérifier</button></div></div><div id="sheet"></div>`}
 window.__cur=()=>S&&S.q[S.i]?JSON.parse(JSON.stringify(S.q[S.i])):null;
 function upd(){const b=$("#chk");if(b&&CUR)b.disabled=CUR.v()==null}
@@ -160,13 +206,13 @@ function sheet(r){const x=S.q[S.i],el=$("#sheet");$(".foot").hidden=true;
   el.innerHTML=`<div class="sheet ${r.ok?"ok":"bad"}"><div><p class="t">${r.ok?(r.warn?"Correct, mais…":pick(CO().cheers)):"Pas tout à fait"}</p>${heard}${solH}
 ${r.note?`<p>${esc(r.note)}</p>`:""}${x.why?`<p class="why">${x.why}</p>`:""}
 ${r.canSelf?`<div class="two"><button class="ghost" data-act="grade" data-v="1">Ma réponse était juste aussi</button><button class="cta" data-act="next">Continuer</button></div>`:`<button class="cta" data-act="next">Continuer</button>`}</div></div>`;S.res=r.ok?1:0;const n=$("[data-act=next]");if(n)n.focus()}
-function record(ok){const x=S.q[S.i],lp=LP();
+function record(ok){const x=S.q[S.i],lp=LP();srsHit(x.id,ok);if(x.vp)return void(ok?(S.first++,S.xp+=10):S.xp+=0);
   if(ok){if(!x.retry){S.first++;S.xp+=10}else S.xp+=5;lp.miss=lp.miss.filter(i=>i!==x.id)}
   else{if(!x.retry)S.q.push({...x,retry:1});if(!lp.miss.includes(x.id))lp.miss.push(x.id)}}
-function persistCur(){P.cur=S?{lang:P.lang,uid:S.uid,mix:S.mix,title:S.title,q:S.q.map(x=>({id:x.id,retry:x.retry?1:0})),i:S.i,first:S.first,n:S.n,skip:S.skip,xp:S.xp}:null;save()}
+function persistCur(){P.cur=S?{lang:P.lang,uid:S.uid,mix:S.mix,title:S.title,q:S.q,i:S.i,first:S.first,n:S.n,skip:S.skip,xp:S.xp}:null;save()}
 function advance(){S.i++;if(S.i>=S.q.length)finish();else{persistCur();render()}}
 function startSession(list,o){S={q:list.map(x=>({...x})),i:0,first:0,n:list.length,skip:0,xp:0,uid:o.uid,mix:o.mix,title:o.title};persistCur();view="ex";render()}
-function resume(){const c=P.cur,m=BYID();const q=c.q.map(e=>m[e.id]?{...m[e.id],retry:e.retry}:null).filter(Boolean);if(!q.length){P.cur=null;save();render();return}
+function resume(){const c=P.cur,m=BYID();const q=c.q.map(e=>e.t?e:(m[e.id]?{...m[e.id],retry:e.retry}:null)).filter(Boolean);if(!q.length){P.cur=null;save();render();return}
   S={q,i:Math.min(c.i,q.length-1),first:c.first,n:c.n,skip:c.skip,xp:c.xp,uid:c.uid,mix:c.mix,title:c.title};view="ex";render()}
 function finish(){const den=S.n-S.skip,acc=den?S.first/den:1,stars=acc>=.9?3:acc>=.7?2:1,t=today(),lp=LP();
   lp.xp+=S.xp;if(P.day!==t){P.day=t;P.dayXp=0}P.dayXp+=S.xp;if(P.last!==t){P.streak=P.last===yest()?P.streak+1:1;P.last=t}
@@ -196,7 +242,7 @@ app.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)re
   else if(a==="lang"){P.lang=b.dataset.v;resetArm=false;save();render()}
   else if(a==="home")goHome();
   else if(a==="unit"){U=+b.dataset.u;view="lesson";render()}
-  else if(a==="start"||a==="redo"){if(a==="redo")U=+b.dataset.u;const u=CO().units[U];startSession(shuffle(u.q),{uid:u.id,title:"Unité "+(U+1)+" · "+u.t})}
+  else if(a==="start"||a==="redo"){if(a==="redo")U=+b.dataset.u;const u=CO().units[U];startSession(u.kind==="voc"?vocSession(u):shuffle(u.q),{uid:u.id,title:"Unité "+(U+1)+" · "+u.t})}
   else if(a==="resume")resume();
   else if(a==="play")speak(b.dataset.t,!!b.dataset.s);
   else if(a==="key"){const f=lastField&&document.body.contains(lastField)?lastField:$("#f");if(!f||f.disabled)return;const s=f.selectionStart??f.value.length,en=f.selectionEnd??s;f.value=f.value.slice(0,s)+b.dataset.k+f.value.slice(en);f.focus();f.setSelectionRange(s+1,s+1);f.dispatchEvent(new Event("input",{bubbles:true}))}
@@ -205,11 +251,12 @@ app.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)re
   else if(a==="next"){record(S.res);advance()}
   else if(a==="grade"){record(b.dataset.v==="1");advance()}
   else if(a==="skip"){if(!S.q[S.i].retry)S.skip++;advance()}
-  else if(a==="rev"){const m=b.dataset.m,lp=LP(),seen=CO().units.filter(u=>lp.units[u.id]).flatMap(u=>u.q),M=BYID();let l;
-    if(m==="miss")l=shuffle(lp.miss.map(i=>M[i]).filter(Boolean)).slice(0,12);
-    else if(m==="mix")l=shuffle(seen.filter(x=>!ORAL.includes(x.t))).slice(0,12);
-    else l=shuffle(seen.filter(x=>ORAL.includes(x.t))).slice(0,10);
-    if(l.length)startSession(l,{mix:1,title:m==="miss"?"Révision des erreurs":m==="mix"?"Entraînement mixte":"Oral intensif"});else toast("Rien à réviser pour l'instant")}
+  else if(a==="rev"){const m=b.dataset.m,lp=LP(),su=CO().units.filter(u=>lp.units[u.id]),seen=su.flatMap(u=>u.q||[]),vw=su.filter(u=>u.kind==="voc").flatMap(u=>u.words.map((_,i)=>[u,i]));let l;
+    if(m==="due")l=dueIds().slice(0,15).map(resolve).filter(Boolean);
+    else if(m==="miss")l=shuffle(lp.miss.map(resolve).filter(Boolean)).slice(0,12);
+    else if(m==="mix")l=shuffle([...shuffle(seen.filter(x=>!ORAL.includes(x.t))).slice(0,8),...shuffle(vw).slice(0,7).map(([u,i])=>genWord(u,i))]);
+    else l=shuffle([...shuffle(seen.filter(x=>ORAL.includes(x.t))).slice(0,6),...shuffle(vw).slice(0,4).map(([u,i])=>genSent(u,i,pick(["dic","rep","vsent"])))]);
+    if(l.length)startSession(l,{mix:1,title:m==="due"?"Révision du jour":m==="miss"?"Révision des erreurs":m==="mix"?"Entraînement mixte":"Oral intensif"});else toast("Rien à réviser pour l'instant")}
   else if(a==="goal"){P.goal=+b.dataset.v;save();render()}
   else if(a==="export"){const code=btoa(unescape(encodeURIComponent(JSON.stringify(P))));(navigator.clipboard?navigator.clipboard.writeText(code):Promise.reject()).then(()=>toast("Code copié : colle-le dans tes notes")).catch(()=>{const t=$("#imp");t.value=code;t.select();toast("Copie le code affiché")})}
   else if(a==="import"){try{const o=JSON.parse(decodeURIComponent(escape(atob($("#imp").value.trim()))));if(!o||!o.L)throw 0;P=Object.assign(def(),o);save();toast("Progression restaurée");render()}catch(e){toast("Code invalide")}}
