@@ -1,0 +1,46 @@
+{
+  "name": "relance-devis",
+  "productName": "Relance",
+  "version": "1.0.0",
+  "description": "Suivi de devis et relances clients",
+  "author": "Relance",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --publish never",
+    "android:sync": "cap sync android"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/assets": "^4.0.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.0"
+  },
+  "build": {
+    "appId": "fr.relance.devis",
+    "productName": "Relance",
+    "directories": { "output": "dist" },
+    "files": ["electron/**", "app/**", "package.json"],
+    "win": {
+      "icon": "app/icons/icon-512.png",
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Relance",
+      "artifactName": "Relance-Installation-${version}.${ext}"
+    },
+    "portable": { "artifactName": "Relance-Portable-${version}.${ext}" }
+  }
+}

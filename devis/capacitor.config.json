@@ -1,0 +1,9 @@
+{
+  "appId": "fr.relance.devis",
+  "appName": "Relance",
+  "webDir": "app",
+  "android": { "backgroundColor": "#f5f5fa" },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_relance", "iconColor": "#4f46e5" }
+  }
+}

@@ -1,0 +1,82 @@
+# Compile automatiquement l'appli Relance (dossier devis/) pour Windows et Android,
+# puis publie les fichiers dans la release GitHub « relance ».
+name: Relance – Windows et Android
+
+on:
+  push:
+    paths: ["devis/**", ".github/workflows/relance.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: relance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: devis } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: devis/package-lock.json }
+      - run: npm ci
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Relance-Windows
+          path: devis/dist/*.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: devis } }
+    env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: devis/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Projet Android
+        run: |
+          npx cap add android
+          npx capacitor-assets generate --android
+          cp -r android-extra/res/* android/app/src/main/res/
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+          npx cap sync android
+      - name: Compilation de l'APK
+        working-directory: devis/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/devis/android-extra/signing/relance.keystore \
+            -Pandroid.injected.signing.store.password=relance-devis \
+            -Pandroid.injected.signing.key.alias=relance \
+            -Pandroid.injected.signing.key.password=relance-devis
+          mkdir -p ../dist && cp app/build/outputs/apk/release/app-release.apk ../dist/Relance.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Relance-Android
+          path: devis/dist/Relance.apk
+          if-no-files-found: error
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publier la release « relance »
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          ls -la out
+          gh release delete relance --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create relance out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Relance – suivi de devis (dernière version)" \
+            --notes "Windows : télécharge **Relance-Installation-…exe** (ou la version Portable, sans installation). Android : télécharge **Relance.apk** depuis le téléphone. Version compilée automatiquement le $(date +%d/%m/%Y)."
