@@ -280,7 +280,7 @@ function viewSettings() {
       <p>Pour garder une copie de sécurité, ou transférer sans la synchro : <b>Exporter</b> ici, envoie-toi le fichier (mail, WhatsApp, clé USB, Drive…), puis <b>Importer</b> sur l'autre appareil. L'import fusionne : la version la plus récente de chaque devis est gardée, rien n'est perdu.${DESKTOP ? "<br>Sur PC, une sauvegarde automatique est aussi faite à chaque modification dans <b>Documents\\Relance</b>." : ""}</p>
       <div class="row">
         <button class="btn pri" data-act="export">Exporter la sauvegarde</button>
-        <label class="btn">Importer une sauvegarde<input type="file" id="importFile" hidden></label>
+        <button class="btn" data-act="import">Importer une sauvegarde</button>
         <button class="btn ghost" data-act="csv">Exporter pour Excel</button>
         ${DESKTOP ? `<button class="btn ghost" data-act="folder">Ouvrir le dossier des sauvegardes</button>` : ""}
       </div>
@@ -289,7 +289,7 @@ function viewSettings() {
     <div class="panel"><h3>Zone sensible</h3><div class="row">
       ${db.quotes.some(q => q.demo) ? `<button class="btn" data-act="cleardemo">Effacer les exemples</button>` : `<button class="btn ghost" data-act="demo">Ajouter des exemples</button>`}
       <button class="btn dang" data-act="wipe">Tout effacer</button></div></div>
-    <p class="hint" style="text-align:center">Relance 1.1 · ${db.quotes.length} devis</p>`;
+    <p class="hint" style="text-align:center">Relance 1.1.3 · ${db.quotes.length} devis</p>`;
 }
 
 /* ---------- Fenêtre devis ---------- */
@@ -517,6 +517,7 @@ document.addEventListener("click", async e => {
       if (!confirm("Vraiment tout effacer ? Cette action est définitive.")) return;
       db.quotes.forEach(x => db.deleted[x.id] = Date.now()); db.quotes = []; save(); toast("Tout a été effacé"); return go("today");
     case "resettpl": ["emailSubject", "emailBody", "smsBody"].forEach(k => S()[k] = DEFAULTS[k]); db.meta.settingsAt = Date.now(); save(); toast("Messages réinitialisés"); return render();
+    case "import": { const f = $("#fileIn"); f.value = ""; return f.click(); }
     case "export": return exportBackup();
     case "csv": return exportCsv();
     case "folder": return DESKTOP && DESKTOP.openBackupFolder();
@@ -533,7 +534,6 @@ document.addEventListener("change", e => {
   const t = e.target;
   if (t.id === "sort") { ui.sort = t.value; return render(); }
   if (t.id === "nextDate") { logState.next = Math.max(0, diff(today(), t.value)); $("#chNext").querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.next === logState.next)); return; }
-  if (t.id === "importFile" && t.files[0]) return importBackup(t.files[0]);
   if (t.id === "autostart") { db.meta.autostart = t.checked; localStorage.setItem(KEY, JSON.stringify(db)); DESKTOP.setAutoStart(t.checked); return toast(t.checked ? "Relance démarrera avec Windows" : "Démarrage automatique désactivé"); }
   if (t.dataset.set) {
     const k = t.dataset.set;
@@ -546,6 +546,9 @@ document.addEventListener("change", e => {
   }
 });
 $("#newBtn").addEventListener("click", () => editForm(null));
+// Le sélecteur de fichier vit en dehors de l'écran, pour ne jamais être remplacé pendant le choix d'un fichier
+// (sur Android, l'appli passe en arrière-plan et l'écran est redessiné au retour).
+$("#fileIn").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); });
 
 let toastTimer;
 function toast(msg) {
@@ -603,7 +606,6 @@ async function importBackup(file) {
   const r = merge(data);
   if (!db.meta.settingsSet && data.settings) { db.settings = { ...DEFAULTS, ...data.settings }; db.meta.settingsAt = Date.now(); }
   save();
-  const el = $("#importFile"); if (el) el.value = "";
   alert(`Import terminé ✓\n\n${r.added} devis ajouté(s), ${r.updated} mis à jour${r.removed ? `, ${r.removed} supprimé(s)` : ""}.\nTu as maintenant ${db.quotes.length} devis.`);
   go("today");
 }
@@ -693,7 +695,7 @@ async function init() {
   if (NATIVE) {
     if (S().notif) await askNotifPermission();
     scheduleReminders();
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { render(); scheduleReminders(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (!dlg.open && !document.activeElement?.matches?.("input,textarea,select")) render(); scheduleReminders(); } });
     try { LN.addListener("localNotificationActionPerformed", () => go("today")); } catch (e) {}
   } else {
     checkWebReminder();
