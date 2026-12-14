@@ -37,6 +37,7 @@ function save() {
   localStorage.setItem(KEY, JSON.stringify(db));
   if (DESKTOP) { clearTimeout(backupTimer); backupTimer = setTimeout(() => DESKTOP.saveBackup(JSON.stringify(db, null, 1)), 800); }
   scheduleReminders();
+  if (window.Sync) window.Sync.changed();
 }
 const S = () => db.settings;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -254,6 +255,7 @@ function viewSettings() {
   const s = S();
   const num = (k, label, hint, min = 0) => `<label class="f">${label}<input class="in" type="number" min="${min}" data-set="${k}" value="${esc(s[k])}">${hint ? `<span class="hint">${hint}</span>` : ""}</label>`;
   return `
+    ${window.Sync ? window.Sync.panel() : ""}
     <div class="panel"><h3>Code couleur</h3><p>Selon le nombre de jours depuis le dernier contact avec le client (envoi du devis, relance ou réponse).</p>
       <div class="form">${num("greenDays", "Vert jusqu'à (jours)", "En dessous : contact récent", 1)}${num("redDays", "Rouge à partir de (jours)", "Entre les deux : orange", 2)}</div></div>
     <div class="panel"><h3>Relances</h3><p>Délai proposé par défaut entre deux relances, et durée de validité d'un nouveau devis.</p>
@@ -274,8 +276,8 @@ function viewSettings() {
         <label class="f full">SMS / WhatsApp<textarea class="in" rows="3" data-set="smsBody">${esc(s.smsBody)}</textarea></label>
         <div class="full"><button class="btn sm ghost" data-act="resettpl">Remettre les messages par défaut</button></div>
       </div></div>
-    <div class="panel"><h3>Sauvegarde et transfert PC ⇄ téléphone</h3>
-      <p>Les données restent sur cet appareil. Pour passer d'un appareil à l'autre : <b>Exporter</b> ici, envoie-toi le fichier (mail, WhatsApp, clé USB, Drive…), puis <b>Importer</b> sur l'autre appareil. L'import fusionne : la version la plus récente de chaque devis est gardée, rien n'est perdu.${DESKTOP ? "<br>Sur PC, une sauvegarde automatique est aussi faite à chaque modification dans <b>Documents\\Relance</b>." : ""}</p>
+    <div class="panel"><h3>Sauvegarde dans un fichier</h3>
+      <p>Pour garder une copie de sécurité, ou transférer sans la synchro : <b>Exporter</b> ici, envoie-toi le fichier (mail, WhatsApp, clé USB, Drive…), puis <b>Importer</b> sur l'autre appareil. L'import fusionne : la version la plus récente de chaque devis est gardée, rien n'est perdu.${DESKTOP ? "<br>Sur PC, une sauvegarde automatique est aussi faite à chaque modification dans <b>Documents\\Relance</b>." : ""}</p>
       <div class="row">
         <button class="btn pri" data-act="export">Exporter la sauvegarde</button>
         <label class="btn">Importer une sauvegarde<input type="file" id="importFile" accept=".json,application/json" hidden></label>
@@ -287,7 +289,7 @@ function viewSettings() {
     <div class="panel"><h3>Zone sensible</h3><div class="row">
       ${db.quotes.some(q => q.demo) ? `<button class="btn" data-act="cleardemo">Effacer les exemples</button>` : `<button class="btn ghost" data-act="demo">Ajouter des exemples</button>`}
       <button class="btn dang" data-act="wipe">Tout effacer</button></div></div>
-    <p class="hint" style="text-align:center">Relance 1.0 · ${db.quotes.length} devis</p>`;
+    <p class="hint" style="text-align:center">Relance 1.1 · ${db.quotes.length} devis</p>`;
 }
 
 /* ---------- Fenêtre devis ---------- */
@@ -447,10 +449,11 @@ function setStatus(q, st, silent) {
 
 /* ---------- Événements ---------- */
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-tab],[data-open],[data-log],[data-reply],[data-act],[data-status],[data-ch],[data-next],[data-delh],[data-contact]");
+  const t = e.target.closest("[data-tab],[data-open],[data-log],[data-reply],[data-act],[data-status],[data-ch],[data-next],[data-delh],[data-contact],[data-reason]");
   if (!t) return;
   const d = t.dataset;
   if (d.tab) return go(d.tab);
+  if (d.reason) { $("#lostIn").value = d.reason; t.parentElement.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === t)); return; }
   if (d.open) return showQuote(d.open);
   if (d.status) { ui.status = d.status; return render(); }
   if (d.contact) {
@@ -482,11 +485,15 @@ document.addEventListener("click", async e => {
       if (!confirm(`Supprimer définitivement le devis « ${q.title} » de ${q.client} ?`)) return;
       db.quotes = db.quotes.filter(x => x.id !== q.id); db.deleted[q.id] = Date.now(); save(); closeDlg(); toast("Devis supprimé"); return render();
     case "won": setStatus(q, "gagne"); toast("Bravo ! Devis signé 🎉"); return showQuote(q.id);
-    case "lost": {
-      const r = prompt("Pourquoi ce devis est perdu ? (facultatif)\nEx. : trop cher, pas de nouvelles, projet abandonné, concurrent…", "");
-      if (r === null) return;
-      q.lostReason = r.trim(); setStatus(q, "perdu"); toast("Devis classé perdu"); return showQuote(q.id);
-    }
+    case "lost":
+      $("#logZone").innerHTML = `<div class="box" style="background:var(--card);border:2px solid var(--rouge)">
+        <h3>Pourquoi ce devis est perdu ?</h3>
+        <div class="chips" style="margin-bottom:10px">${["Trop cher", "Pas de nouvelles", "Concurrent", "Projet abandonné", "Délais trop longs"].map(r => `<button data-reason="${r}">${r}</button>`).join("")}</div>
+        <input class="in" id="lostIn" placeholder="Raison (facultatif)" style="margin-bottom:12px">
+        <div class="row"><button class="btn dang" data-act="savelost">Classer perdu</button><button class="btn ghost" data-act="cancellog">Annuler</button></div></div>`;
+      $("#logZone").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      return;
+    case "savelost": q.lostReason = $("#lostIn").value.trim(); setStatus(q, "perdu"); toast("Devis classé perdu"); return showQuote(q.id);
     case "reopen": setStatus(q, "en_cours"); return showQuote(q.id);
     case "cancellog": return showQuote(q.id);
     case "savelog": {
@@ -509,7 +516,7 @@ document.addEventListener("click", async e => {
       if (!confirm("Effacer TOUS les devis de cet appareil ? Pense à exporter une sauvegarde avant.")) return;
       if (!confirm("Vraiment tout effacer ? Cette action est définitive.")) return;
       db.quotes.forEach(x => db.deleted[x.id] = Date.now()); db.quotes = []; save(); toast("Tout a été effacé"); return go("today");
-    case "resettpl": ["emailSubject", "emailBody", "smsBody"].forEach(k => S()[k] = DEFAULTS[k]); save(); toast("Messages réinitialisés"); return render();
+    case "resettpl": ["emailSubject", "emailBody", "smsBody"].forEach(k => S()[k] = DEFAULTS[k]); db.meta.settingsAt = Date.now(); save(); toast("Messages réinitialisés"); return render();
     case "export": return exportBackup();
     case "csv": return exportCsv();
     case "folder": return DESKTOP && DESKTOP.openBackupFolder();
@@ -532,7 +539,7 @@ document.addEventListener("change", e => {
     const k = t.dataset.set;
     let v = t.type === "checkbox" ? t.checked : t.value;
     if (typeof DEFAULTS[k] === "number") { v = Math.max(0, parseFloat(v) || 0); if (k === "redDays" && v <= S().greenDays) v = S().greenDays + 1; if (k === "greenDays" && v >= S().redDays) v = S().redDays - 1; v = Math.max(k === "tierHigh" || k === "tierMid" ? 0 : 1, v); }
-    S()[k] = v; db.meta.settingsSet = true; save();
+    S()[k] = v; db.meta.settingsSet = true; db.meta.settingsAt = Date.now(); save();
     if (k === "notif" && v) askNotifPermission();
     if (t.type !== "textarea" && t.tagName !== "TEXTAREA") { renderNav(); }
     toast("Réglage enregistré");
@@ -590,7 +597,7 @@ async function importBackup(file) {
     const data = JSON.parse(await file.text());
     if (!Array.isArray(data.quotes)) throw new Error("format");
     const r = merge(data);
-    if (!db.meta.settingsSet && data.settings) db.settings = { ...DEFAULTS, ...data.settings };
+    if (!db.meta.settingsSet && data.settings) { db.settings = { ...DEFAULTS, ...data.settings }; db.meta.settingsAt = Date.now(); }
     save(); render();
     toast(`Import terminé : ${r.added} ajouté(s), ${r.updated} mis à jour${r.removed ? `, ${r.removed} supprimé(s)` : ""}`);
   } catch (e) { alert("Ce fichier n'est pas une sauvegarde Relance valide."); }
