@@ -40,7 +40,6 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: devis/package-lock.json }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - name: Projet Android
         run: |
