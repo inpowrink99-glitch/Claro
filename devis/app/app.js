@@ -280,7 +280,7 @@ function viewSettings() {
       <p>Pour garder une copie de sécurité, ou transférer sans la synchro : <b>Exporter</b> ici, envoie-toi le fichier (mail, WhatsApp, clé USB, Drive…), puis <b>Importer</b> sur l'autre appareil. L'import fusionne : la version la plus récente de chaque devis est gardée, rien n'est perdu.${DESKTOP ? "<br>Sur PC, une sauvegarde automatique est aussi faite à chaque modification dans <b>Documents\\Relance</b>." : ""}</p>
       <div class="row">
         <button class="btn pri" data-act="export">Exporter la sauvegarde</button>
-        <label class="btn">Importer une sauvegarde<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+        <label class="btn">Importer une sauvegarde<input type="file" id="importFile" hidden></label>
         <button class="btn ghost" data-act="csv">Exporter pour Excel</button>
         ${DESKTOP ? `<button class="btn ghost" data-act="folder">Ouvrir le dossier des sauvegardes</button>` : ""}
       </div>
@@ -593,14 +593,19 @@ function merge(other) {
   return { added, updated, removed };
 }
 async function importBackup(file) {
-  try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.quotes)) throw new Error("format");
-    const r = merge(data);
-    if (!db.meta.settingsSet && data.settings) { db.settings = { ...DEFAULTS, ...data.settings }; db.meta.settingsAt = Date.now(); }
-    save(); render();
-    toast(`Import terminé : ${r.added} ajouté(s), ${r.updated} mis à jour${r.removed ? `, ${r.removed} supprimé(s)` : ""}`);
-  } catch (e) { alert("Ce fichier n'est pas une sauvegarde Relance valide."); }
+  toast("Lecture du fichier…");
+  let text;
+  try { text = await file.text(); }
+  catch (e) { return alert("Impossible de lire ce fichier sur cet appareil. Essaie de le télécharger à nouveau, puis réessaie."); }
+  let data;
+  try { data = JSON.parse(text.replace(/^\uFEFF/, "")); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.quotes)) return alert(`Le fichier « ${file.name} » n'est pas une sauvegarde Relance (il faut un fichier .json exporté par Relance).`);
+  const r = merge(data);
+  if (!db.meta.settingsSet && data.settings) { db.settings = { ...DEFAULTS, ...data.settings }; db.meta.settingsAt = Date.now(); }
+  save();
+  const el = $("#importFile"); if (el) el.value = "";
+  alert(`Import terminé ✓\n\n${r.added} devis ajouté(s), ${r.updated} mis à jour${r.removed ? `, ${r.removed} supprimé(s)` : ""}.\nTu as maintenant ${db.quotes.length} devis.`);
+  go("today");
 }
 
 /* ---------- Rappels ---------- */
