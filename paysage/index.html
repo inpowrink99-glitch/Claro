@@ -152,6 +152,25 @@ details.tbl{margin-top:10px}details.tbl summary{cursor:pointer;color:var(--mut);
 .recap p{margin:0 0 6px}
 img.zoom{width:100%;border-radius:10px;margin-bottom:12px}
 
+/* Fil du terrain */
+.feed .ch{flex-wrap:wrap}.feed .ch .mut{display:inline-flex;align-items:center;gap:6px}.feed .ch .mut svg{width:14px;height:14px;color:var(--ok)}
+.fl{list-style:none;margin:0;padding:0}
+.fl li{display:grid;grid-template-columns:78px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.fl li:first-child{border-top:0}
+.fl time{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums;padding-top:1px}
+.fl .who{font-weight:650}
+.retour{background:var(--sf2);border-radius:10px;padding:10px 12px;margin-top:8px}.retour.ouvert{border-left:4px solid var(--red)}.retour.traite{opacity:.8}
+.retour p{margin:6px 0}.retour .rep{background:var(--sf);border-radius:8px;padding:6px 9px;font-size:14px}
+.rh2{display:flex;gap:6px;flex-wrap:wrap}
+.rph{display:block;max-width:220px;max-height:160px;object-fit:cover;border-radius:8px;margin-top:8px;cursor:zoom-in}
+.fsig{display:block;max-width:160px;background:#fff;border-radius:6px;border:1px solid var(--line);margin-top:6px}
+.rlist{margin-top:12px}
+.btn.warn{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 40%,transparent)}
+.rtypes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rtype{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}
+.rtype:has(input:checked){border-color:var(--brand2);background:var(--brandbg)}
+.rtype input{margin-top:3px;accent-color:var(--brand);width:18px!important;min-height:0!important;height:18px;flex:none;padding:0}.rtype b{display:block;font-size:14px}.rtype small{color:var(--mut);font-size:12.5px}
+@media (max-width:560px){.rtypes{grid-template-columns:1fr}.fl li{grid-template-columns:1fr;gap:2px}}
+
 /* Chantiers */
 a.sc{display:flex;flex-direction:column;padding:0;overflow:hidden;text-decoration:none;color:inherit}
 a.sc:hover{border-color:var(--brand2)}

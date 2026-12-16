@@ -47,7 +47,7 @@ function emptyDB() {
       mentionsFacture: "Pas d'escompte pour paiement anticipé. En cas de retard, pénalités au taux de 3 fois le taux d'intérêt légal et indemnité forfaitaire de 40 € pour frais de recouvrement (art. L441-10 du Code de commerce)."
     },
     counters: {}, clients: [], chantiers: [], catalogue: [], devis: [], factures: [],
-    contrats: [], equipes: [], employes: [], interventions: [], intemperies: [], depenses: []
+    contrats: [], equipes: [], employes: [], interventions: [], intemperies: [], depenses: [], retours: []
   };
 }
 function migrate(d) {

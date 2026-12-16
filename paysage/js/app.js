@@ -120,15 +120,72 @@ function viewDashboard(root) {
       </ul>
     </section>
   </div>
+  ${filTerrain()}
   <section class="card">
     <div class="ch"><h2>Chiffre d'affaires facturé (HT), 12 derniers mois</h2></div>
     ${caChart()}
   </section>`;
   on(root, {
     newDevis: () => newDevis(),
-    relance: id => relanceFacture(byId("factures", id))
+    relance: id => relanceFacture(byId("factures", id)),
+    repondre: id => repondreRetour(byId("retours", id)),
+    regle: id => { const r = byId("retours", id); r.statut = "traite"; r.traiteLe = new Date().toISOString(); toast("Marqué comme réglé"); rerender(); },
+    devisRetour: id => { const r = byId("retours", id); const ch = byId("chantiers", r.chantierId); r.statut = "traite"; r.reponse = r.reponse || "Devis en préparation."; save(); newDevis(ch?.clientId, ch?.id); },
+    zoomPh: (id, el) => modal("Photo", `<img class="zoom" src="${el.src}" alt="">`, { wide: true })
   });
   bindChart(root);
+}
+/* ---------- Fil du terrain : ce que les équipes font et signalent ---------- */
+const RETOUR_TYPES = {
+  probleme: ["Problème sur place", "rouge", "Client absent, accès impossible, casse…"],
+  materiel: ["Matériel ou fournitures", "ambre", "Il manque quelque chose pour finir"],
+  supplement: ["Travaux en plus à chiffrer", "bleu", "Le client demande autre chose"],
+  info: ["Info pour le bureau", "gris", "Avancement, remarque"]
+};
+function feedEvents() {
+  const ev = [];
+  const emp = id => byId("employes", id)?.nom || "Quelqu'un";
+  for (const i of db.interventions) {
+    const ch = chantierOf(i)?.nom || i.libelle;
+    for (const p of i.pointages || []) {
+      ev.push({ at: p.debut, who: emp(p.employeId), txt: `a commencé chez <b>${esc(ch)}</b>`, kind: "start" });
+      if (p.fin) ev.push({ at: p.fin, who: emp(p.employeId), txt: `a arrêté son pointage chez <b>${esc(ch)}</b> (${num(hoursOf(p), 1)} h)`, kind: "stop" });
+    }
+    for (const ph of i.photos || []) if (ph.at) ev.push({ at: ph.at, who: ph.auteur || "", txt: `a ajouté une photo · <b>${esc(ch)}</b>`, photo: ph.data, kind: "photo" });
+    if (i.termineLe) ev.push({ at: i.termineLe, who: emp(i.termineePar), txt: `a terminé « ${esc(i.libelle)} » chez <b>${esc(ch)}</b>${i.signature ? " · signé par le client" : " · sans signature"}`, sig: i.signature, kind: "done" });
+  }
+  for (const r of db.retours) ev.push({ at: r.at, retour: r, who: emp(r.employeId), kind: "retour" });
+  return ev.filter(e => e.at).sort((a, b) => b.at.localeCompare(a.at));
+}
+function quand(isoTime) {
+  const d = new Date(isoTime), day = iso(d), h = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return day === today() ? h : day === addDays(today(), -1) ? "hier " + h : fdate(day) + " " + h;
+}
+function retourHTML(r, office) {
+  const [lab, col] = RETOUR_TYPES[r.type] || RETOUR_TYPES.info;
+  const ch = byId("chantiers", r.chantierId);
+  return `<div class="retour ${r.statut}">
+    <div class="rh2"><span class="badge ${col}">${lab}</span>${r.statut === "traite" ? badge("termine").replace("Terminé", "Réglé") : ""}</div>
+    <p>${esc(r.texte).replace(/\n/g, "<br>")}</p>
+    ${r.photo ? `<img class="rph" src="${r.photo}" alt="Photo jointe" data-act="zoomPh">` : ""}
+    ${r.reponse ? `<p class="rep"><b>Bureau :</b> ${esc(r.reponse)}</p>` : ""}
+    ${office && r.statut !== "traite" ? `<div class="acts">${btn("repondre", "Répondre", "mail", "sm").replace('data-act="repondre"', `data-act="repondre" data-id="${r.id}"`)}${r.type === "supplement" && ch ? btn("devisRetour", "Faire le devis", "quote", "sm").replace('data-act="devisRetour"', `data-act="devisRetour" data-id="${r.id}"`) : ""}${btn("regle", "Réglé", "check", "sm ok").replace('data-act="regle"', `data-act="regle" data-id="${r.id}"`)}</div>` : ""}
+  </div>`;
+}
+function filTerrain() {
+  const ev = feedEvents().slice(0, 14);
+  const ouverts = db.retours.filter(r => r.statut !== "traite").length;
+  const onSite = db.interventions.flatMap(i => (i.pointages || []).filter(p => !p.fin).map(p => byId("employes", p.employeId)?.nom.split(" ")[0])).filter(Boolean);
+  return `<section class="card feed">
+    <div class="ch"><h2>Fil du terrain ${ouverts ? `<span class="badge rouge">${ouverts} à traiter</span>` : ""}</h2><span class="mut sm">${onSite.length ? `${ICON.play} Sur chantier : ${esc(onSite.join(", "))}` : "Personne ne pointe en ce moment"}</span></div>
+    ${ev.length ? `<ol class="fl">${ev.map(e => `<li class="${e.kind}"><time>${quand(e.at)}</time><div><b class="who">${esc(e.who)}</b> ${e.retour ? `a signalé · <b>${esc(byId("chantiers", e.retour.chantierId)?.nom || "")}</b>${retourHTML(e.retour, true)}` : e.txt}${e.photo ? `<img class="rph" src="${e.photo}" alt="Photo du chantier" data-act="zoomPh">` : ""}${e.sig ? `<img class="fsig" src="${e.sig}" alt="Signature du client">` : ""}</div></li>`).join("")}</ol>` : `<p class="mut">Les pointages, photos, fins d'intervention et signalements des équipes apparaîtront ici.</p>`}
+  </section>`;
+}
+async function repondreRetour(r) {
+  const v = await formModal("Répondre à l'équipe", [{ k: "reponse", label: "Votre réponse (visible sur le téléphone de l'équipe)", type: "textarea", req: true }, { k: "regle", label: "Marquer comme réglé", type: "checkbox", def: true }], { reponse: r.reponse });
+  if (!v) return;
+  r.reponse = v.reponse; if (v.regle) { r.statut = "traite"; r.traiteLe = new Date().toISOString(); }
+  toast("Réponse envoyée"); rerender();
 }
 const kpi = (l, v, s, href) => `<${href ? `a href="${href}"` : "div"} class="kpi"><span>${esc(l)}</span><b>${v}</b><small>${s}</small></${href ? "a" : "div"}>`;
 function interRow(i) {
@@ -314,7 +371,7 @@ function viewTerrain(root) {
         const it = byId("interventions", id);
         for (const f of inp.files) {
           const data = await readPhoto(f);
-          const ph = { id: uid(), data, date: today(), auteur: moi.nom };
+          const ph = { id: uid(), data, date: today(), at: new Date().toISOString(), auteur: moi.nom, employeId: moi.id };
           it.photos.push(ph);
           const ch = chantierOf(it); if (ch) ch.photos.push(Object.assign({}, ph, { legende: it.libelle }));
         }
@@ -327,7 +384,8 @@ function viewTerrain(root) {
       const r = await formModal("Note de chantier", [{ k: "notes", label: "Ce qui a été fait, ce qui reste, le matériel à prévoir…", type: "textarea", rows: 6 }], it);
       if (r) { it.notes = r.notes; rerender(); }
     },
-    finish: id => finishIntervention(byId("interventions", id), moi)
+    finish: id => finishIntervention(byId("interventions", id), moi),
+    signaler: id => signaler(byId("interventions", id), moi)
   });
 }
 function terrainCard(i, moi, running) {
@@ -346,11 +404,31 @@ function terrainCard(i, moi, running) {
       ${mine ? `<button class="btn danger" data-act="stop" data-id="${i.id}">${ICON.stop}<span>Arrêter</span></button>` : `<button class="btn primary" data-act="start" data-id="${i.id}">${ICON.play}<span>Pointer</span></button>`}
       <button class="btn" data-act="photo" data-id="${i.id}">${ICON.cam}<span>Photo</span></button>
       <button class="btn" data-act="note" data-id="${i.id}">${ICON.quote}<span>Note</span></button>
+      <button class="btn warn" data-act="signaler" data-id="${i.id}">${ICON.mail}<span>Signaler au bureau</span></button>
       ${i.statut !== "fait" ? `<button class="btn ok" data-act="finish" data-id="${i.id}">${ICON.sign}<span>Terminer et faire signer</span></button>` : ""}
     </div>
     ${hours || i.photos?.length ? `<p class="mut sm">${num(hours, 1)} h pointées · ${i.photos?.length || 0} photo(s)</p>` : ""}
     ${i.photos?.length ? `<div class="thumbs">${i.photos.slice(-6).map(p => `<img src="${p.data}" alt="Photo">`).join("")}</div>` : ""}
+    ${(() => { const rs = db.retours.filter(r => r.chantierId === i.chantierId && r.at >= addDays(today(), -7)).sort((a, b) => b.at.localeCompare(a.at)); return rs.length ? `<div class="rlist"><p class="mut sm">Signalements de la semaine sur ce chantier</p>${rs.map(r => retourHTML(r, false)).join("")}</div>` : ""; })()}
   </article>`;
+}
+async function signaler(it, moi) {
+  let photo = null;
+  const p = modal("Signaler au bureau", `<form class="grid2" onsubmit="return false">
+    <div class="fld full"><label>De quoi s'agit-il ?</label><div class="rtypes">${Object.entries(RETOUR_TYPES).map(([k, [l, c, h]], n) => `<label class="rtype"><input type="radio" name="type" value="${k}" ${n === 0 ? "checked" : ""}><span><b>${l}</b><small>${h}</small></span></label>`).join("")}</div></div>
+    ${fieldHTML({ k: "texte", label: "Message", type: "textarea", rows: 4, req: true, full: true })}
+    <div class="fld full"><button type="button" class="btn" data-ph>${ICON.cam}<span>Joindre une photo</span></button><img class="rph" hidden alt="Photo jointe"></div>
+  </form>`, { actions: [{ label: "Annuler", cls: "ghost", value: () => null }, { label: "Envoyer au bureau", cls: "primary", value: w => { const f = w.querySelector("form"); if (!f.reportValidity()) return false; return { type: f.type.value, texte: f.texte.value.trim() }; } }] });
+  const w = modal.current;
+  w.querySelector("[data-ph]").addEventListener("click", () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.capture = "environment";
+    inp.onchange = async () => { photo = await readPhoto(inp.files[0]); const img = w.querySelector("img.rph"); img.src = photo; img.hidden = false; };
+    inp.click();
+  });
+  const r = await p;
+  if (!r) return;
+  db.retours.push({ id: uid(), at: new Date().toISOString(), employeId: moi.id, chantierId: it.chantierId, interventionId: it.id, type: r.type, texte: r.texte, photo, statut: "ouvert", reponse: "" });
+  toast("Envoyé au bureau"); rerender();
 }
 async function finishIntervention(it, moi) {
   setTimeout(() => sigPad($(".sigpad")), 0);
@@ -361,7 +439,7 @@ async function finishIntervention(it, moi) {
   if (!r) return;
   (it.pointages || []).forEach(p => { if (!p.fin && p.employeId === moi.id) p.fin = new Date().toISOString(); });
   it.statut = "fait"; it.signataire = r.signataire; if (r.sig) it.signature = r.sig;
-  it.termineLe = new Date().toISOString();
+  it.termineLe = new Date().toISOString(); it.termineePar = moi.id;
   toast("Intervention terminée"); rerender();
 }
 function sigPad(c) {

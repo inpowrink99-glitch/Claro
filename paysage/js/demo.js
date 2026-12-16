@@ -148,9 +148,61 @@ function seedDemo() {
   ints.push(I({ date: addDays(mon, 1), equipeId: e2.id, chantierId: s5.id, libelle: "Métré terrasse et allée", duree: 1.5 }));
   for (const x of ints) if (x.date < t) x.statut = "fait";
   d.interventions = ints;
+  seedTerrain(d, t);
   d.depenses = [
     { id: uid(), date: addDays(t, -30), chantierId: s1.id, libelle: "Terre végétale 15 m³", montant: 540 },
     { id: uid(), date: addDays(t, -12), chantierId: s1.id, libelle: "Dalles grès cérame 24 m²", montant: 1180 }
   ];
   return d;
+}
+
+// Exemple d'activité terrain : pointages, photos, signatures et signalements.
+function demoPhoto(label, c1, c2) {
+  const c = document.createElement("canvas"); c.width = 640; c.height = 420;
+  const g = c.getContext("2d");
+  const grd = g.createLinearGradient(0, 0, 0, 420); grd.addColorStop(0, c1); grd.addColorStop(1, c2);
+  g.fillStyle = grd; g.fillRect(0, 0, 640, 420);
+  g.fillStyle = "rgba(255,255,255,.15)";
+  for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 97) % 640, 260 + (i * 53) % 160, 18 + (i % 5) * 6, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(0, 360, 640, 60);
+  g.fillStyle = "#fff"; g.font = "600 26px sans-serif"; g.fillText(label, 20, 400);
+  return c.toDataURL("image/jpeg", 0.7);
+}
+function demoSignature() {
+  const c = document.createElement("canvas"); c.width = 600; c.height = 220;
+  const g = c.getContext("2d"); g.lineWidth = 3; g.lineCap = "round"; g.strokeStyle = "#1b2a1f";
+  g.beginPath(); g.moveTo(60, 150);
+  for (let x = 60; x < 520; x += 6) g.lineTo(x, 120 + Math.sin(x / 23) * 40 * Math.cos(x / 71));
+  g.stroke(); return c.toDataURL("image/png");
+}
+function seedTerrain(d, t) {
+  const at = (day, hh, mm) => { const x = parseISO(day); x.setHours(hh, mm, 0, 0); return x.toISOString(); };
+  const emp = n => d.employes.find(e => e.nom.startsWith(n));
+  const [julien, kevin, sarah, tom] = ["Julien", "Kevin", "Sarah", "Tom"].map(emp);
+  const ch = n => d.chantiers.find(s => s.nom.startsWith(n));
+  // Dernier jour travaillé avant aujourd'hui, et aujourd'hui (si des interventions sont prévues)
+  const past = d.interventions.filter(i => i.date < t).map(i => i.date).sort().pop();
+  const doneDays = d.interventions.filter(i => i.date === past);
+  for (const i of doneDays) {
+    const team = i.equipeId === d.equipes[0].id ? [julien, kevin] : [sarah, tom];
+    i.pointages = team.map(e => ({ id: uid(), employeId: e.id, debut: at(i.date, 8, 2), fin: at(i.date, 16, 45) }));
+    i.termineLe = at(i.date, 16, 45); i.termineePar = team[0].id;
+    i.signature = demoSignature(); i.signataire = "";
+  }
+  const todayInts = d.interventions.filter(i => i.date === t);
+  const creation = todayInts.find(i => i.equipeId === d.equipes[0].id);
+  if (creation) {
+    creation.pointages = [julien, kevin].map(e => ({ id: uid(), employeId: e.id, debut: at(t, 8, 5), fin: null }));
+    const ph = { id: uid(), data: demoPhoto("Zone du fond décompactée", "#6f8f4e", "#4a3b2a"), date: t, at: at(t, 9, 40), auteur: kevin.nom, employeId: kevin.id };
+    creation.photos.push(ph); ch("Création").photos.push(Object.assign({}, ph, { legende: "Avancement" }));
+  }
+  const ph2 = demoPhoto("Avant travaux – côté terrasse", "#8fae6a", "#5d4a33");
+  ch("Création").photos.unshift({ id: uid(), data: ph2, date: addDays(t, -10), legende: "Avant travaux" });
+  const day1 = past || addDays(t, -1);
+  d.retours = [
+    { id: uid(), at: at(t, 10, 20), employeId: kevin.id, chantierId: ch("Création").id, type: "materiel", texte: "Il manque environ 3 m³ de terre végétale pour finir la zone du fond. À commander pour demain matin si possible.", photo: null, statut: "ouvert", reponse: "" },
+    { id: uid(), at: at(day1, 15, 40), employeId: sarah.id, chantierId: ch("Espaces verts").id, type: "supplement", texte: "Le gardien demande un devis pour abattre le bouleau mort près du parking (environ 12 m).", photo: demoPhoto("Bouleau mort – parking", "#9aa7a0", "#5b5b4f"), statut: "ouvert", reponse: "" },
+    { id: uid(), at: at(day1, 11, 5), employeId: tom.id, chantierId: ch("Entretien annuel").id, type: "probleme", texte: "Portail fermé, la cliente ne répond pas. On repasse jeudi ?", photo: null, statut: "traite", reponse: "Oui, je l'ai eue au téléphone : elle laisse le portail ouvert jeudi." },
+    { id: uid(), at: at(day1, 16, 30), employeId: julien.id, chantierId: ch("Création").id, type: "info", texte: "Lit de sable de la terrasse terminé. Pose des dalles prévue demain.", photo: null, statut: "traite", reponse: "Parfait, merci Julien." }
+  ];
 }

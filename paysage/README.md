@@ -7,6 +7,7 @@ Logiciel de gestion pour paysagistes (devis, factures, planning, contrats d'entr
 | Module | Ce qu'on y trouve |
 |---|---|
 | **Tableau de bord** | Chiffre d'affaires du mois et de l'année, reste à encaisser, devis en attente, taux de signature, interventions du jour, liste « à faire » (factures en retard à relancer, devis sans réponse depuis 7 jours, contrats à facturer), graphique du CA sur 12 mois |
+| **Fil du terrain** | Sur le tableau de bord : qui pointe en ce moment, photos, fins d'intervention signées, et signalements des équipes (problème, matériel manquant, travaux en plus à chiffrer, info). Le bureau répond, marque réglé ou crée le devis en un clic |
 | **Planning** | Semaine par équipe, glisser-déposer pour déplacer une intervention, bouton **intempérie** qui reporte les interventions du jour au prochain jour ouvré, vue jour par jour sur téléphone |
 | **Mode terrain** (téléphone) | Chaque salarié choisit son nom une fois. Il voit les chantiers du jour de son équipe, avec itinéraire, appel du client, consignes d'accès, **pointage** début/fin, **photos**, notes, et **signature du client** en fin d'intervention |
 | **Clients** | Particuliers, entreprises et syndics, collectivités. Fiche avec chantiers, devis, factures, CA et reste dû |
